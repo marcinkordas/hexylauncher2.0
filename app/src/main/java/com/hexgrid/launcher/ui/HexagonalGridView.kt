@@ -64,8 +64,16 @@ class HexagonalGridView @JvmOverloads constructor(
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
-        setShadowLayer(3f, 0f, 1f, Color.BLACK)
     }
+    // Perf: replaces textPaint.setShadowLayer(3f, 0f, 1f, BLACK) — a blurred shadow per glyph
+    // per frame. A crisp 1px-offset dark copy keeps labels legible on light wallpapers at a
+    // fraction of the cost (no blur pass). textSize is kept in sync with textPaint.
+    private val textShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        alpha = 170
+        textAlign = Paint.Align.CENTER
+    }
+    private val labelShadowOffset = 1.5f
     private val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         alpha = 70
@@ -79,6 +87,15 @@ class HexagonalGridView @JvmOverloads constructor(
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    // Glow gradient is centered at the origin (canvas is translated per hex), so one instance
+    // serves every hex; rebuilt only when hexRadius changes.
+    private var glowGradientRadius = -1f
+
+    // Reusable per-frame scratch objects (avoid allocations in onDraw).
+    private val drawPoint = PointF()
+    private val placementRect = RectF()
+    // Truncated labels, parallel to [apps]; rebuilt in setApps instead of per frame.
+    private var displayLabels: List<String> = emptyList()
     
     private var animationProgress = 1f
     private var initialLoadDone = false
@@ -165,6 +182,7 @@ class HexagonalGridView @JvmOverloads constructor(
         }
         calculator = HexGridCalculator(hexRadius, orientation)
         textPaint.textSize = hexRadius * 0.16f
+        textShadowPaint.textSize = textPaint.textSize
         precomputeHexPaths()
         hexPositions = calculator.generateSpiralCoordinates(maxOf(25, (apps.size / 6) + 5), occupiedCells)
         updateScrollBounds()
@@ -172,7 +190,9 @@ class HexagonalGridView @JvmOverloads constructor(
     }
     
     init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // Perf: no LAYER_TYPE_HARDWARE here. Content changes every scroll frame, so a
+        // full-screen offscreen layer was re-rendered each frame anyway (extra pass + texture
+        // memory) and nothing animates this view's alpha/transform.
         setBackgroundColor(Color.TRANSPARENT)
         loadSettings()
         hexPositions = calculator.generateSpiralCoordinates(200) // Support more apps
@@ -248,6 +268,7 @@ class HexagonalGridView @JvmOverloads constructor(
         
         calculator = HexGridCalculator(hexRadius, orientationEnum)
         textPaint.textSize = hexRadius * 0.16f
+        textShadowPaint.textSize = textPaint.textSize
         precomputeHexPaths()
     }
     
@@ -262,6 +283,7 @@ class HexagonalGridView @JvmOverloads constructor(
     fun setApps(appList: List<AppInfo>, centerOnChange: Boolean = false) {
         if (apps != appList) {
             apps = appList
+            displayLabels = appList.map { truncateLabel(it.label) }
             hexPositions = calculator.generateSpiralCoordinates(maxOf(25, (apps.size / 6) + 5), occupiedCells)
             updateScrollBounds()
             invalidate() // Always redraw — prevents freeze when already at center (animateToOrigin early-returns)
@@ -395,7 +417,7 @@ class HexagonalGridView @JvmOverloads constructor(
             if (index >= hexPositions.size) return@forEachIndexed
             
             val hex = hexPositions[index]
-            val pos = calculator.hexToPixel(hex, centerX, centerY)
+            val pos = calculator.hexToPixelInto(hex, centerX, centerY, drawPoint)
             
             // Cull off-screen
             if (pos.x < -hexRadius * 2 || pos.x > width + hexRadius * 2 ||
@@ -437,7 +459,7 @@ class HexagonalGridView @JvmOverloads constructor(
                 
                 if (showLabels && ringProgress >= 1f && !isPlaceholder) {
                     // Position label closer to icon for visual balance
-                    drawLabelAt(canvas, pos.x, pos.y + hexRadius * 0.55f, app.label)
+                    drawLabelAt(canvas, pos.x, pos.y + hexRadius * 0.55f, displayLabels.getOrElse(index) { truncateLabel(app.label) })
                 }
             }
         }
@@ -451,32 +473,18 @@ class HexagonalGridView @JvmOverloads constructor(
         val previewHex = placementPreviewHex ?: return
         val centerX = width / 2f + offsetX
         val centerY = height / 2f + offsetY
-        val pos = calculator.hexToPixel(previewHex, centerX, centerY)
+        val pos = calculator.hexToPixelInto(previewHex, centerX, centerY, drawPoint)
         val halfW = pendingWidgetWidthPx / 2f
         val halfH = pendingWidgetHeightPx / 2f
-        val rect = RectF(pos.x - halfW, pos.y - halfH, pos.x + halfW, pos.y + halfH)
-        canvas.drawRoundRect(rect, 12f, 12f, placementPaint)
-        canvas.drawRoundRect(rect, 12f, 12f, placementStrokePaint)
+        placementRect.set(pos.x - halfW, pos.y - halfH, pos.x + halfW, pos.y + halfH)
+        canvas.drawRoundRect(placementRect, 12f, 12f, placementPaint)
+        canvas.drawRoundRect(placementRect, 12f, 12f, placementStrokePaint)
     }
     
     private fun drawNotificationGlows(canvas: Canvas, centerX: Float, centerY: Float) {
-        val glowHexes = mutableListOf<Int>()
-        apps.forEachIndexed { index, app ->
-            if (app.notificationCount > 0 && !AppSorter.isPlaceholder(app)) {
-                glowHexes.add(index)
-            }
-        }
-        
-        glowHexes.forEach { index ->
-            if (index >= hexPositions.size) return@forEach
-            val hex = hexPositions[index]
-            val pos = calculator.hexToPixel(hex, centerX, centerY)
-            
-            canvas.save()
-            canvas.translate(pos.x, pos.y)
-            
-            val glowRadius = hexRadius * 1.3f
-            val gradient = RadialGradient(
+        val glowRadius = hexRadius * 1.3f
+        if (glowRadius != glowGradientRadius) {
+            glowPaint.shader = RadialGradient(
                 0f, 0f, glowRadius,
                 intArrayOf(
                     Color.argb(80, 255, 200, 100),
@@ -486,9 +494,21 @@ class HexagonalGridView @JvmOverloads constructor(
                 floatArrayOf(0.3f, 0.7f, 1.0f),
                 Shader.TileMode.CLAMP
             )
-            glowPaint.shader = gradient
+            glowGradientRadius = glowRadius
+        }
+
+        val limit = minOf(apps.size, hexPositions.size)
+        for (index in 0 until limit) {
+            val app = apps[index]
+            if (app.notificationCount <= 0 || AppSorter.isPlaceholder(app)) continue
+            val pos = calculator.hexToPixelInto(hexPositions[index], centerX, centerY, drawPoint)
+            // Same off-screen cull as the main pass
+            if (pos.x < -glowRadius || pos.x > width + glowRadius ||
+                pos.y < -glowRadius || pos.y > height + glowRadius) continue
+
+            canvas.save()
+            canvas.translate(pos.x, pos.y)
             canvas.drawCircle(0f, 0f, glowRadius, glowPaint)
-            
             canvas.restore()
         }
     }
@@ -550,9 +570,13 @@ class HexagonalGridView @JvmOverloads constructor(
         app.icon.draw(canvas)
     }
     
-    private fun drawLabelAt(canvas: Canvas, x: Float, y: Float, label: String) {
+    private fun truncateLabel(label: String): String {
         val maxChars = 9
-        val displayLabel = if (label.length > maxChars) label.take(maxChars - 1) + "…" else label
+        return if (label.length > maxChars) label.take(maxChars - 1) + "…" else label
+    }
+
+    private fun drawLabelAt(canvas: Canvas, x: Float, y: Float, displayLabel: String) {
+        canvas.drawText(displayLabel, x, y + labelShadowOffset, textShadowPaint)
         canvas.drawText(displayLabel, x, y, textPaint)
     }
     

@@ -9,7 +9,10 @@ import com.hexgrid.launcher.data.AppInfo
 import com.hexgrid.launcher.data.AppRepository
 import com.hexgrid.launcher.domain.AppSorter
 import com.hexgrid.launcher.util.SettingsManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -33,6 +36,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val currentQuery: String get() = _currentQuery
 
     private var activityContext: android.app.Activity? = null
+
+    // Latest filter/sort run; cancelled when a newer one starts (e.g. next search keystroke).
+    private var updateJob: Job? = null
 
     fun setActivityContext(activity: android.app.Activity) {
         activityContext = activity
@@ -81,16 +87,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun updateAppList(baseList: List<AppInfo>) {
-        // Apply query filter first
-        val queryFiltered = if (_currentQuery.isBlank()) baseList
-        else baseList.filter { it.label.contains(_currentQuery, ignoreCase = true) }
+        // Snapshot mutable state on Main — the sets are only mutated on Main, and the worker
+        // below must not iterate them concurrently.
+        val query = _currentQuery
+        val hidden = _hiddenApps.toSet()
+        val unavailable = _unavailableApps.toSet()
+        val app = getApplication<Application>()
 
-        // Then apply hidden + unavailable filters
-        val visible = queryFiltered.filter {
-            it.packageName !in _hiddenApps && it.packageName !in _unavailableApps
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            // Filter + AppSorter.sortApps off the main thread (ran on Main per keystroke before).
+            val sorted = withContext(Dispatchers.Default) {
+                // Apply query filter first
+                val queryFiltered = if (query.isBlank()) baseList
+                else baseList.filter { it.label.contains(query, ignoreCase = true) }
+
+                // Then apply hidden + unavailable filters
+                val visible = queryFiltered.filter {
+                    it.packageName !in hidden && it.packageName !in unavailable
+                }
+                AppSorter.sortApps(visible, app)
+            }
+            // Back on Main (viewModelScope). A cancelled (superseded) run throws at the
+            // withContext resumption above, so stale results are never published.
+            _apps.value = sorted
         }
-        val sorted = AppSorter.sortApps(visible, getApplication())
-        _apps.value = sorted
     }
 
     fun launchApp(app: AppInfo) {

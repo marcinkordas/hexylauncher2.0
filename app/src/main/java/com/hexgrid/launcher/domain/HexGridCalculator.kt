@@ -42,6 +42,23 @@ class HexGridCalculator(
         
         return PointF(centerX + x, centerY + y)
     }
+
+    /**
+     * Allocation-free variant of [hexToPixel] for hot paths (onDraw): writes into [out].
+     */
+    fun hexToPixelInto(hex: HexCoordinate, centerX: Float, centerY: Float, out: PointF): PointF {
+        when (orientation) {
+            Orientation.POINTY_TOP -> out.set(
+                centerX + hexRadius * sqrt(3f) * (hex.q + hex.r / 2f),
+                centerY + hexRadius * 3f / 2f * hex.r
+            )
+            Orientation.FLAT_TOP -> out.set(
+                centerX + hexRadius * 3f / 2f * hex.q,
+                centerY + hexRadius * sqrt(3f) * (hex.r + hex.q / 2f)
+            )
+        }
+        return out
+    }
     
     /**
      * Convert screen pixel to nearest hex coordinate.
