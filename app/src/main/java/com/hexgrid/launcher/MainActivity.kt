@@ -108,7 +108,8 @@ class MainActivity : AppCompatActivity() {
                 binding.hexGrid.invalidate()
             }
             "dim_status_bar"      -> applyStatusBarDim()
-            "wallpaper_opacity"   -> applyWallpaperOpacity()
+            "wallpaper_opacity",
+            "wallpaper_vignette"  -> applyWallpaperOpacity()
         }
     }
 
@@ -575,7 +576,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyWallpaperOpacity() {
         val opacity = SettingsManager.getWallpaperOpacity(this).coerceIn(0, 100)
         val scrimAlpha = ((100 - opacity) * 2.55f).toInt().coerceIn(0, 255)
-        binding.hexGridContainer.setBackgroundColor(android.graphics.Color.argb(scrimAlpha, 0, 0, 0))
+        val vignetteAlpha = (SettingsManager.getWallpaperVignette(this).coerceIn(0, 100) * 2.55f).toInt()
+        binding.hexGridContainer.background =
+            com.hexgrid.launcher.ui.WallpaperScrimDrawable(scrimAlpha, vignetteAlpha)
     }
 
     fun enterEditMode() {

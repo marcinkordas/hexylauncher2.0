@@ -29,7 +29,7 @@ object SettingsExporter {
     )
     
     private val INT_KEYS = listOf(
-        "tile_transparency", "dock_transparency"
+        "tile_transparency", "dock_transparency", "wallpaper_opacity", "wallpaper_vignette"
     )
     
     private val STRING_SET_KEYS = listOf(

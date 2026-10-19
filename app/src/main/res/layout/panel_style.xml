@@ -120,6 +120,32 @@
         app:tickColorInactive="#22FFFFFF"
         android:contentDescription="Wallpaper opacity" />
 
+    <!-- Vignette: clear centre, darkening toward the edges (0 = off) -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Vignette"
+        android:textAppearance="?attr/textAppearanceLabelMedium" />
+    <com.google.android.material.slider.Slider
+        android:id="@+id/sliderWallpaperVignette"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:valueFrom="0"
+        android:valueTo="100"
+        android:stepSize="1"
+        app:thumbColor="#FFFFFFFF"
+        app:thumbRadius="11dp"
+        app:trackHeight="6dp"
+        app:trackColorActive="@color/hg_accent"
+        app:trackColorInactive="@color/hg_track_unfilled"
+        app:haloRadius="20dp"
+        app:haloColor="#337C5CFC"
+        app:tickVisible="true"
+        app:tickColorActive="#887C5CFC"
+        app:tickColorInactive="#22FFFFFF"
+        android:contentDescription="Vignette" />
+
     <com.google.android.material.switchmaterial.SwitchMaterial
         android:id="@+id/switchUseWallpaperAccent"
         android:layout_width="match_parent"

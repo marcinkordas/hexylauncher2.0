@@ -38,7 +38,7 @@ class StylePanel(private val context: Context) : EditPanel {
         val accentList = android.content.res.ColorStateList.valueOf(accent)
         listOf(
             binding.sliderTileTransparency, binding.sliderDockTransparency,
-            binding.sliderWallpaperOpacity
+            binding.sliderWallpaperOpacity, binding.sliderWallpaperVignette
         ).forEach { it.trackActiveTintList = accentList }
 
         binding.switchShowOutline.isChecked = SettingsManager.getShowOutline(context)
@@ -86,6 +86,15 @@ class StylePanel(private val context: Context) : EditPanel {
                 SettingsManager.setWallpaperOpacity(context, value.toInt())
                 ViewCompat.setAccessibilityDelegate(binding.sliderWallpaperOpacity,
                     sliderDelegate("Wallpaper opacity: ${value.toInt()}%"))
+            }
+        }
+
+        binding.sliderWallpaperVignette.setValueSafe(SettingsManager.getWallpaperVignette(context).toFloat())
+        binding.sliderWallpaperVignette.addOnChangeListener { _, value, fromUser ->
+            if (fromUser) {
+                SettingsManager.setWallpaperVignette(context, value.toInt())
+                ViewCompat.setAccessibilityDelegate(binding.sliderWallpaperVignette,
+                    sliderDelegate("Vignette: ${value.toInt()}%"))
             }
         }
 
