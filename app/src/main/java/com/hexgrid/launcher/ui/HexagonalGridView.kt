@@ -131,6 +131,7 @@ class HexagonalGridView @JvmOverloads constructor(
     private var pressedIndex = -1
     private var pressScale = 1f
     private var pressAnimator: ValueAnimator? = null
+    private var pressReleasing = false
 
     private var fisheyeEdges = true
     private var elasticScroll = true
@@ -564,8 +565,13 @@ class HexagonalGridView @JvmOverloads constructor(
     }
 
     private fun releasePress() {
-        if (pressedIndex < 0) return
-        animatePressTo(1f, 240, OvershootInterpolator(3f)) { pressedIndex = -1 }
+        // Called on every scroll event too; restarting would cut the spring-back short
+        if (pressedIndex < 0 || pressReleasing) return
+        pressReleasing = true
+        animatePressTo(1f, 240, OvershootInterpolator(3f)) {
+            pressedIndex = -1
+            pressReleasing = false
+        }
     }
 
     private fun animatePressTo(target: Float, ms: Long, interp: TimeInterpolator, onEnd: (() -> Unit)?) {
@@ -755,6 +761,8 @@ class HexagonalGridView @JvmOverloads constructor(
         
         override fun onLongPress(e: MotionEvent) {
             if (isInPlacementMode) return
+            // The context menu popup may swallow ACTION_UP, which would leave the tile shrunk
+            releasePress()
 
             val index = findAppIndexAt(e.x, e.y)
             if (index >= 0 && index < apps.size) {
