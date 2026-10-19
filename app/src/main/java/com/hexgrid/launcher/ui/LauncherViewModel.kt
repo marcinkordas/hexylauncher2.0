@@ -1,6 +1,8 @@
 package com.hexgrid.launcher.ui
 
 import android.app.Application
+import android.graphics.Rect
+import android.os.Bundle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -114,9 +116,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun launchApp(app: AppInfo) {
+    fun launchApp(app: AppInfo, sourceBounds: Rect? = null, options: Bundle? = null) {
         val context = activityContext ?: getApplication<Application>()
-        repository.launchApp(app, context)
+        repository.launchApp(app, context, sourceBounds, options)
     }
 
     fun hideApp(app: AppInfo) {

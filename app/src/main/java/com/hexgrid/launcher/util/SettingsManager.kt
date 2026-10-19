@@ -29,6 +29,8 @@ object SettingsManager {
     private const val KEY_SHORTCUT_ICON_SHAPE = "shortcut_icon_shape"
     private const val KEY_ICON_CACHE_DIRTY = "icon_cache_dirty"
     private const val KEY_SHOW_WIDGETS_DURING_SEARCH = "show_widgets_during_search"
+    private const val KEY_FISHEYE_EDGES = "fisheye_edges"
+    private const val KEY_ELASTIC_SCROLL = "elastic_scroll"
     const val KEY_WIDGETS = "widgets"  // also used by WidgetStore and SettingsExporter
 
     // Default values
@@ -263,5 +265,17 @@ object SettingsManager {
         getPrefs(context).getBoolean(KEY_SHOW_WIDGETS_DURING_SEARCH, false)
     fun setShowWidgetsDuringSearch(context: Context, value: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SHOW_WIDGETS_DURING_SEARCH, value).apply()
+    }
+
+    // Fisheye: tiles shrink toward the screen edges (honeycomb-watch look)
+    fun getFisheyeEdges(context: Context): Boolean = getPrefs(context).getBoolean(KEY_FISHEYE_EDGES, true)
+    fun setFisheyeEdges(context: Context, value: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_FISHEYE_EDGES, value).apply()
+    }
+
+    // Elastic scroll: rubber-band past the grid bounds, spring back on release
+    fun getElasticScroll(context: Context): Boolean = getPrefs(context).getBoolean(KEY_ELASTIC_SCROLL, true)
+    fun setElasticScroll(context: Context, value: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_ELASTIC_SCROLL, value).apply()
     }
 }

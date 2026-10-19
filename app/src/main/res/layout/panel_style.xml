@@ -25,6 +25,18 @@
         android:text="Notification glow" />
 
     <com.google.android.material.switchmaterial.SwitchMaterial
+        android:id="@+id/switchFisheyeEdges"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Shrink tiles toward edges" />
+
+    <com.google.android.material.switchmaterial.SwitchMaterial
+        android:id="@+id/switchElasticScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Elastic scroll" />
+
+    <com.google.android.material.switchmaterial.SwitchMaterial
         android:id="@+id/switchDarkTheme"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

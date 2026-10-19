@@ -56,6 +56,16 @@ class StylePanel(private val context: Context) : EditPanel {
             SettingsManager.setShowNotificationGlow(context, v)
         }
 
+        binding.switchFisheyeEdges.isChecked = SettingsManager.getFisheyeEdges(context)
+        binding.switchFisheyeEdges.setOnCheckedChangeListener { _, v ->
+            SettingsManager.setFisheyeEdges(context, v)
+        }
+
+        binding.switchElasticScroll.isChecked = SettingsManager.getElasticScroll(context)
+        binding.switchElasticScroll.setOnCheckedChangeListener { _, v ->
+            SettingsManager.setElasticScroll(context, v)
+        }
+
         binding.switchDarkTheme.isChecked = SettingsManager.getDarkTheme(context)
         binding.switchDarkTheme.setOnCheckedChangeListener { _, v ->
             SettingsManager.setDarkTheme(context, v)

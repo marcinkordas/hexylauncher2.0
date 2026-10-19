@@ -1,6 +1,7 @@
 package com.hexgrid.launcher.ui
 
 import android.animation.PropertyValuesHolder
+import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipDescription
@@ -8,6 +9,7 @@ import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -23,6 +25,18 @@ import com.hexgrid.launcher.util.ColorExtractor
 import com.hexgrid.launcher.util.SettingsManager
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
+
+// Fisheye: normalised distance from the screen centre where shrinking starts / bottoms out
+private const val FISHEYE_START = 0.6f
+private const val FISHEYE_END = 1.1f
+private const val FISHEYE_MIN_SCALE = 0.5f
+private const val LABEL_MIN_SCALE = 0.8f
+private const val PRESS_SCALE = 0.9f
+// Elastic scroll: drag speed past an edge, and how far past it the grid may stretch (× hexRadius)
+private const val RUBBER_BAND = 0.35f
+private const val OVERSCROLL_RATIO = 1.2f
+private const val FLING_OVERSHOOT_RATIO = 0.5f
 
 class HexagonalGridView @JvmOverloads constructor(
     context: Context,
@@ -109,8 +123,17 @@ class HexagonalGridView @JvmOverloads constructor(
     private var tappedIndex = -1
     private var tapBrightness = 0f
     private var tapAnimator: ValueAnimator? = null
+
+    // Press feedback: the touched tile shrinks while held and springs back on release
+    private var pressedIndex = -1
+    private var pressScale = 1f
+    private var pressAnimator: ValueAnimator? = null
+
+    private var fisheyeEdges = true
+    private var elasticScroll = true
+    private val screenLoc = IntArray(2)
     
-    private var onAppClickListener: ((AppInfo) -> Unit)? = null
+    private var onAppClickListener: ((AppInfo, Rect) -> Unit)? = null
     private var onAppLongClickListener: ((AppInfo, Float, Float) -> Unit)? = null
 
     // Widget support — scroll sync
@@ -254,6 +277,8 @@ class HexagonalGridView @JvmOverloads constructor(
         unifiedBucketColors = SettingsManager.getUnifiedBucketColors(context)
         cornerRadius = SettingsManager.getCornerRadius(context)
         tileTransparency = SettingsManager.getTileTransparency(context)
+        fisheyeEdges = SettingsManager.getFisheyeEdges(context)
+        elasticScroll = SettingsManager.getElasticScroll(context)
         
         // Apply corner rounding effect to paints
         val cornerEffect = if (cornerRadius > 0) android.graphics.CornerPathEffect(cornerRadius) else null
@@ -363,7 +388,8 @@ class HexagonalGridView @JvmOverloads constructor(
         }
     }
     
-    fun setOnAppClick(listener: (AppInfo) -> Unit) {
+    /** [listener] receives the tapped tile's on-screen bounds, for the launch-from-icon animation. */
+    fun setOnAppClick(listener: (AppInfo, Rect) -> Unit) {
         onAppClickListener = listener
     }
     
@@ -395,8 +421,9 @@ class HexagonalGridView @JvmOverloads constructor(
     override fun computeScroll() {
         super.computeScroll()
         if (scroller.computeScrollOffset()) {
-            offsetX = scroller.currX.toFloat().coerceIn(minOffsetX, maxOffsetX)
-            offsetY = scroller.currY.toFloat().coerceIn(minOffsetY, maxOffsetY)
+            val over = overscrollLimit()
+            offsetX = scroller.currX.toFloat().coerceIn(minOffsetX - over, maxOffsetX + over)
+            offsetY = scroller.currY.toFloat().coerceIn(minOffsetY - over, maxOffsetY + over)
             onScrollChanged?.invoke(offsetX, offsetY)
             invalidate()
         }
@@ -430,9 +457,11 @@ class HexagonalGridView @JvmOverloads constructor(
             val isPlaceholder = AppSorter.isPlaceholder(app)
             
             if (ringProgress > 0f) {
+                val edgeScale = fisheyeScale(pos.x, pos.y)
+                val tileScale = ringProgress * edgeScale * (if (index == pressedIndex) pressScale else 1f)
                 canvas.save()
                 canvas.translate(pos.x, pos.y)
-                canvas.scale(ringProgress, ringProgress)
+                canvas.scale(tileScale, tileScale)
                 
                 if (isPlaceholder) {
                     canvas.drawPath(fillPath, emptyPaint)
@@ -457,15 +486,96 @@ class HexagonalGridView @JvmOverloads constructor(
                 
                 canvas.restore()
                 
-                if (showLabels && ringProgress >= 1f && !isPlaceholder) {
+                if (showLabels && ringProgress >= 1f && !isPlaceholder && edgeScale >= LABEL_MIN_SCALE) {
                     // Position label closer to icon for visual balance
-                    drawLabelAt(canvas, pos.x, pos.y + hexRadius * 0.55f, displayLabels.getOrElse(index) { truncateLabel(app.label) })
+                    val labelY = pos.y + hexRadius * 0.55f * edgeScale
+                    val label = displayLabels.getOrElse(index) { truncateLabel(app.label) }
+                    if (edgeScale < 1f) {
+                        canvas.save()
+                        canvas.scale(edgeScale, edgeScale, pos.x, labelY)
+                        drawLabelAt(canvas, pos.x, labelY, label)
+                        canvas.restore()
+                    } else {
+                        drawLabelAt(canvas, pos.x, labelY, label)
+                    }
                 }
             }
         }
 
         if (isPlacementMode) {
             drawPlacementOverlay(canvas)
+        }
+    }
+
+    /** 1 in the central zone, easing down to [FISHEYE_MIN_SCALE] past the screen edge. */
+    private fun fisheyeScale(x: Float, y: Float): Float {
+        if (!fisheyeEdges || width == 0 || height == 0) return 1f
+        val nx = (x - width / 2f) / (width / 2f)
+        val ny = (y - height / 2f) / (height / 2f)
+        val d = sqrt(nx * nx + ny * ny)
+        if (d <= FISHEYE_START) return 1f
+        val t = ((d - FISHEYE_START) / (FISHEYE_END - FISHEYE_START)).coerceIn(0f, 1f)
+        val eased = t * t * (3f - 2f * t)
+        return 1f - (1f - FISHEYE_MIN_SCALE) * eased
+    }
+
+    private fun overscrollLimit(): Float = if (elasticScroll) hexRadius * OVERSCROLL_RATIO else 0f
+
+    private fun isOverscrolled(): Boolean =
+        offsetX < minOffsetX || offsetX > maxOffsetX || offsetY < minOffsetY || offsetY > maxOffsetY
+
+    /** One axis of a drag: full speed inside the bounds, rubber-band resistance when pulling past them. */
+    private fun dragAxis(current: Float, delta: Float, min: Float, max: Float): Float {
+        val next = current - delta
+        if (!elasticScroll) return next.coerceIn(min, max)
+        val outward = (next > max && next > current) || (next < min && next < current)
+        val moved = if (outward) current - delta * RUBBER_BAND else next
+        val over = overscrollLimit()
+        return moved.coerceIn(min - over, max + over)
+    }
+
+    private fun springBackIfNeeded() {
+        if (!elasticScroll || !scroller.isFinished || !isOverscrolled()) return
+        scroller.springBack(
+            offsetX.toInt(), offsetY.toInt(),
+            minOffsetX.toInt(), maxOffsetX.toInt(),
+            minOffsetY.toInt(), maxOffsetY.toInt()
+        )
+        postInvalidateOnAnimation()
+    }
+
+    private fun tileBoundsOnScreen(index: Int): Rect {
+        val pos = calculator.hexToPixelInto(hexPositions[index], width / 2f + offsetX, height / 2f + offsetY, drawPoint)
+        val r = hexRadius * fisheyeScale(pos.x, pos.y)
+        getLocationOnScreen(screenLoc)
+        val left = screenLoc[0] + pos.x - r
+        val top = screenLoc[1] + pos.y - r
+        return Rect(left.toInt(), top.toInt(), (left + 2 * r).toInt(), (top + 2 * r).toInt())
+    }
+
+    private fun pressTile(index: Int) {
+        // Cancel first: a cancelled release animation runs its end action, which clears pressedIndex
+        pressAnimator?.cancel()
+        pressedIndex = index
+        animatePressTo(PRESS_SCALE, 90, DecelerateInterpolator(), null)
+    }
+
+    private fun releasePress() {
+        if (pressedIndex < 0) return
+        animatePressTo(1f, 240, OvershootInterpolator(3f)) { pressedIndex = -1 }
+    }
+
+    private fun animatePressTo(target: Float, ms: Long, interp: TimeInterpolator, onEnd: (() -> Unit)?) {
+        pressAnimator?.cancel()
+        pressAnimator = ValueAnimator.ofFloat(pressScale, target).apply {
+            duration = ms
+            interpolator = interp
+            addUpdateListener { anim ->
+                pressScale = anim.animatedValue as Float
+                invalidate()
+            }
+            if (onEnd != null) doOnEnd { onEnd() }
+            start()
         }
     }
 
@@ -603,15 +713,26 @@ class HexagonalGridView @JvmOverloads constructor(
             }
             return true
         }
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            scroller.forceFinished(true)
-            centerAnimator?.cancel()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scroller.forceFinished(true)
+                centerAnimator?.cancel()
+                val index = findAppIndexAt(event.x, event.y)
+                if (index in apps.indices && !AppSorter.isPlaceholder(apps[index])) pressTile(index)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> releasePress()
         }
         scaleDetector.onTouchEvent(event)
         // Suppress single-finger gestures while a 2-finger pinch is active so the user
         // doesn't accidentally trigger scroll/long-press during the zoom.
         if (scaleDetector.isInProgress) return true
-        return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
+        val handled = gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            releasePress()
+            // Runs after the detector, so a fling that was just started takes precedence
+            springBackIfNeeded()
+        }
+        return handled
     }
     
     private inner class GestureListener : GestureDetector.SimpleOnGestureListener() {
@@ -621,8 +742,9 @@ class HexagonalGridView @JvmOverloads constructor(
             if (index >= 0 && index < apps.size) {
                 val app = apps[index]
                 if (!AppSorter.isPlaceholder(app)) {
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     startTapAnimation(index)
-                    onAppClickListener?.invoke(app)
+                    onAppClickListener?.invoke(app, tileBoundsOnScreen(index))
                 }
             }
             return true
@@ -666,8 +788,9 @@ class HexagonalGridView @JvmOverloads constructor(
         }
         
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            offsetX = (offsetX - dx).coerceIn(minOffsetX, maxOffsetX)
-            offsetY = (offsetY - dy).coerceIn(minOffsetY, maxOffsetY)
+            releasePress()
+            offsetX = dragAxis(offsetX, dx, minOffsetX, maxOffsetX)
+            offsetY = dragAxis(offsetY, dy, minOffsetY, maxOffsetY)
             onScrollChanged?.invoke(offsetX, offsetY)
             invalidate()
             return true
@@ -677,11 +800,14 @@ class HexagonalGridView @JvmOverloads constructor(
             val responsiveVelocityX = (velocityX * 0.5f).toInt()
             val responsiveVelocityY = (velocityY * 0.5f).toInt()
             
+            // With elastic scroll the fling may overshoot an edge and bounce back
+            val overshoot = if (elasticScroll) (hexRadius * FLING_OVERSHOOT_RATIO).toInt() else 0
             scroller.fling(
                 offsetX.toInt(), offsetY.toInt(),
                 responsiveVelocityX, responsiveVelocityY,
                 minOffsetX.toInt(), maxOffsetX.toInt(),
-                minOffsetY.toInt(), maxOffsetY.toInt()
+                minOffsetY.toInt(), maxOffsetY.toInt(),
+                overshoot, overshoot
             )
             invalidate()
             return true

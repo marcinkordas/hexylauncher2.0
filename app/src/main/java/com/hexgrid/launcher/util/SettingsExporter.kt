@@ -20,7 +20,8 @@ object SettingsExporter {
     
     private val BOOLEAN_KEYS = listOf(
         "show_outline", "show_labels", "show_notification_glow",
-        "search_with_mic", "dim_status_bar", "dark_theme", "unified_bucket_colors"
+        "search_with_mic", "dim_status_bar", "dark_theme", "unified_bucket_colors",
+        "fisheye_edges", "elastic_scroll"
     )
     
     private val STRING_KEYS = listOf(

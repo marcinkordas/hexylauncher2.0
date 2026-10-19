@@ -7,10 +7,12 @@ import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.Bundle
 import androidx.core.graphics.drawable.toBitmap
 import com.hexgrid.launcher.util.ColorExtractor
 import com.hexgrid.launcher.util.SettingsManager
@@ -226,20 +228,28 @@ class AppRepository(private val context: Context) {
         return BitmapDrawable(context.resources, bitmap)
     }
 
-    fun launchApp(app: AppInfo, context: Context) {
+    /**
+     * [sourceBounds] is the tapped tile on screen (handed to the target app as Intent.sourceBounds);
+     * [options] carries the launch-from-icon window animation.
+     */
+    fun launchApp(app: AppInfo, context: Context, sourceBounds: Rect? = null, options: Bundle? = null) {
         val key = if (app.isShortcut && app.shortcutId != null) "${app.packageName}_${app.shortcutId}" else app.packageName
         UsageTracker.recordClick(context, key)
 
         if (app.isShortcut && app.shortcutId != null && app.userHandle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
             try {
-                launcherApps.startShortcut(app.packageName, app.shortcutId, null, null, app.userHandle)
+                launcherApps.startShortcut(app.packageName, app.shortcutId, sourceBounds, options, app.userHandle)
             } catch (e: Exception) {
-                val intent = packageManager.getLaunchIntentForPackage(app.packageName)
-                intent?.let { context.startActivity(it) }
+                startLaunchIntent(app, context, sourceBounds, options)
             }
         } else {
-            val intent = packageManager.getLaunchIntentForPackage(app.packageName)
-            intent?.let { context.startActivity(it) }
+            startLaunchIntent(app, context, sourceBounds, options)
         }
+    }
+
+    private fun startLaunchIntent(app: AppInfo, context: Context, sourceBounds: Rect?, options: Bundle?) {
+        val intent = packageManager.getLaunchIntentForPackage(app.packageName) ?: return
+        intent.sourceBounds = sourceBounds
+        context.startActivity(intent, options)
     }
 }

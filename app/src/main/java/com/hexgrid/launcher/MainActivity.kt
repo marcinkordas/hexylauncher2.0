@@ -1,6 +1,7 @@
 package com.hexgrid.launcher
 
 import android.animation.ValueAnimator
+import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.app.SearchManager
 import android.appwidget.AppWidgetManager
@@ -12,6 +13,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -503,12 +505,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Window animation that grows the app out of its tile; [bounds] are screen coordinates. */
+    private fun launchFromIconOptions(bounds: Rect): Bundle {
+        val root = window.decorView
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        return ActivityOptions.makeScaleUpAnimation(
+            root, bounds.left - loc[0], bounds.top - loc[1], bounds.width(), bounds.height()
+        ).toBundle()
+    }
+
     private fun setupGrid() {
-        binding.hexGrid.setOnAppClick { app ->
+        binding.hexGrid.setOnAppClick { app, bounds ->
             if (app.packageName == packageName) {
                 startActivity(Intent(this, SettingsHubActivity::class.java))
             } else {
-                viewModel.launchApp(app)
+                viewModel.launchApp(app, bounds, launchFromIconOptions(bounds))
             }
         }
 
