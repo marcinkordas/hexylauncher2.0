@@ -38,6 +38,10 @@ private const val RUBBER_BAND = 0.35f
 private const val OVERSCROLL_RATIO = 1.2f
 private const val FLING_OVERSHOOT_RATIO = 0.5f
 
+// Process-wide: fold/unfold recreates MainActivity (Samsung config bit, not suppressible via
+// configChanges), and replaying the 600 ms pop-in on every fold made the grid feel slow.
+private var radialIntroPlayed = false
+
 class HexagonalGridView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -112,7 +116,6 @@ class HexagonalGridView @JvmOverloads constructor(
     private var displayLabels: List<String> = emptyList()
     
     private var animationProgress = 1f
-    private var initialLoadDone = false
     private var animator: ValueAnimator? = null
     private var centerAnimator: ValueAnimator? = null
     
@@ -314,7 +317,7 @@ class HexagonalGridView @JvmOverloads constructor(
             invalidate() // Always redraw — prevents freeze when already at center (animateToOrigin early-returns)
             when {
                 centerOnChange -> animateToOrigin()
-                !initialLoadDone -> { startRadialAnimation(); initialLoadDone = true }
+                !radialIntroPlayed -> { startRadialAnimation(); radialIntroPlayed = true }
                 else -> animateToOrigin() // clear search / install / uninstall: scroll to center, no pop-in flash
             }
         }
