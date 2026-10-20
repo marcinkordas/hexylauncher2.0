@@ -19,6 +19,8 @@ class PinShortcutActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         val request = extractPinRequest()
+        android.util.Log.i(TAG, "pin request: type=${request?.requestType} valid=${request?.isValid} " +
+            "pkg=${request?.shortcutInfo?.`package`} id=${request?.shortcutInfo?.id}")
 
         if (request == null || !request.isValid) {
             finish()
@@ -44,12 +46,18 @@ class PinShortcutActivity : AppCompatActivity() {
             .setMessage(label)
             .apply { if (icon != null) setIcon(icon) }
             .setPositiveButton("Add") { _, _ ->
-                request.accept()
+                val valid = request.isValid
+                val accepted = runCatching { request.accept() }
+                android.util.Log.i(TAG, "accept: validBefore=$valid result=$accepted")
                 finish()
             }
             .setNegativeButton("Cancel") { _, _ -> finish() }
             .setOnCancelListener { finish() }
             .show()
+    }
+
+    companion object {
+        private const val TAG = "HexPin"
     }
 
     private fun extractPinRequest(): LauncherApps.PinItemRequest? {
