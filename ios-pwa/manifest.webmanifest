@@ -1,0 +1,12 @@
+{
+  "name": "HexGrid",
+  "short_name": "HexGrid",
+  "description": "Heksagonalny launcher — prototyp PWA na iPhone",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#040410",
+  "theme_color": "#040410",
+  "icons": []
+}

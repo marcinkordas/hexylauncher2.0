@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HexGrid">
+  <meta name="theme-color" content="#040410">
+  <!-- TODO(Marcin): apple-touch-icon 180x180 PNG — ikonę robisz ręcznie, prototyp jej nie generuje -->
+  <!-- <link rel="apple-touch-icon" href="icons/apple-touch-icon.png"> -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <title>HexGrid</title>
+</head>
+<body>
+  <main id="stage" aria-label="Siatka aplikacji">
+    <div id="grid"></div>
+  </main>
+
+  <div id="dock">
+    <input id="search" type="search" placeholder="Szukaj…" autocomplete="off" autocorrect="off" spellcheck="false">
+    <button id="btn-add" class="dock-btn" aria-label="Dodaj kafelek">＋</button>
+    <button id="btn-menu" class="dock-btn" aria-label="Ustawienia">⋯</button>
+  </div>
+
+  <!-- Edycja kafelka -->
+  <dialog id="dlg-tile">
+    <form method="dialog" id="tile-form">
+      <h2 id="tile-title">Kafelek</h2>
+
+      <label>Gotowiec
+        <select id="f-preset"><option value="">— własny —</option></select>
+      </label>
+
+      <label>Nazwa <input id="f-name" required maxlength="24"></label>
+      <label>Znak (emoji lub 1–2 litery) <input id="f-glyph" maxlength="4"></label>
+
+      <fieldset id="f-colors"><legend>Kolor</legend></fieldset>
+
+      <label>Typ
+        <select id="f-kind">
+          <option value="shortcut">Skrót iOS (działa dla każdej aplikacji)</option>
+          <option value="scheme">URL scheme aplikacji</option>
+          <option value="url">Strona WWW</option>
+        </select>
+      </label>
+      <label id="f-target-label">Cel <input id="f-target" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <p id="f-hint" class="hint"></p>
+
+      <label class="row"><input type="checkbox" id="f-center"> W środku (pierwsze 7, białe)</label>
+
+      <div class="actions">
+        <button type="button" id="btn-delete" class="danger">Usuń</button>
+        <button type="button" id="btn-test">Testuj</button>
+        <button value="cancel" formnovalidate>Anuluj</button>
+        <button value="save" class="primary">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Ustawienia -->
+  <dialog id="dlg-menu">
+    <form method="dialog">
+      <h2>Ustawienia</h2>
+      <label>Rozmiar heksów <input type="range" id="s-radius" min="26" max="60" step="1"></label>
+      <label class="row"><input type="checkbox" id="s-labels"> Podpisy</label>
+      <label class="row"><input type="checkbox" id="s-colors"> Kolory kubełków</label>
+      <label class="row"><input type="checkbox" id="s-edit"> Tryb edycji (tap = edytuj kafelek)</label>
+      <p class="hint" id="s-mode"></p>
+      <label>Kopia konfiguracji (JSON)
+        <textarea id="s-json" rows="6" spellcheck="false"></textarea>
+      </label>
+      <div class="actions">
+        <button type="button" id="btn-export">Eksport</button>
+        <button type="button" id="btn-import">Import</button>
+        <button type="button" id="btn-reset" class="danger">Reset</button>
+        <button value="close" class="primary">Zamknij</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="presets.js"></script>
+  <script src="hex.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
